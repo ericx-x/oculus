@@ -8,7 +8,7 @@ import (
 )
 
 // run execute the command passed as argument
-func run(c string) {
+func Run(c string) {
 	commSlices := strings.Fields(c)
 
 	if len(commSlices) == 0 {
@@ -27,7 +27,5 @@ func run(c string) {
 
 	if err != nil {
 		log.Printf("Error executing the command %v", err)
-	} else {
-		log.Println("Error executing the command")
 	}
 }
