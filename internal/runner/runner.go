@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -23,6 +24,7 @@ func Run(c string) {
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
 
+	fmt.Println("Executing", command)
 	err := cmd.Run()
 
 	if err != nil {

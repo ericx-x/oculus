@@ -5,11 +5,8 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
-	"time"
 
-	"github.com/erick-nic/oculus/internal/runner"
-
-	"github.com/fsnotify/fsnotify"
+	"github.com/ericx-x/oculus/internal/watcher"
 )
 
 func main() {
@@ -18,59 +15,18 @@ func main() {
 	flag.Parse()
 
 	absolutePath, err := filepath.Abs(*path)
-
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	waitDuration := 500 * time.Millisecond
-	timer := time.NewTimer(waitDuration)
-	timer.Stop()
-
-	watcher, err := fsnotify.NewWatcher()
-
+	fd, err := watcher.NewWatcher()
 	if err != nil {
-		log.Fatal("Error creating the watchers", err.Error())
+		fmt.Printf("%v", err)
 	}
-	defer watcher.Close()
 
-	done := make(chan bool)
-
-	go func() {
-		for {
-			select {
-			case event, ok := <-watcher.Events:
-				if !ok {
-					return
-				}
-
-				if event.Has(fsnotify.Create) || event.Has(fsnotify.Write) || event.Has(fsnotify.Remove) {
-					log.Printf("Change detected, %s", event.Name)
-
-					timer.Reset(waitDuration)
-				}
-
-			case <-timer.C:
-				fmt.Println("Executing...")
-				runner.Run(*command)
-
-			case err, ok := <-watcher.Errors:
-				if !ok {
-					return
-				}
-
-				log.Printf("%s", err.Error())
-			}
-		}
-	}()
-
-	err = watcher.Add(absolutePath)
-	if err != nil {
-		log.Fatal(err)
-	}
+	fd.Start(absolutePath, *command)
 
 	log.Printf("Listening in %s", absolutePath)
-	log.Printf("Executing %s", *command)
 
-	<-done
+	select {}
 }
