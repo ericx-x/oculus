@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 
 	"github.com/ericx-x/oculus/internal/config"
@@ -9,26 +10,29 @@ import (
 )
 
 const (
-	usage string = "usage:\n init - creates a new config file\n run - start scanning with the config from the file"
+	usage string = "usage:\n init - creates a new config file\n run - start scanning with the config defined in the file"
 )
 
 func main() {
 	args := os.Args
 	if len(args) == 1 {
-		fmt.Println(usage)
-	} else if len(args) == 2 && args[1] == "init" {
-		config.CreateConf()
+		fmt.Fprintf(os.Stdout, usage)
+		os.Exit(1)
 	}
 
-	conf := config.Reader()
-
-	fd, err := watcher.NewWatcher()
-	if err != nil {
-		fmt.Printf("%v", err)
+	switch args[1] {
+	case "init":
+		go config.NewConf()
+	case "run":
+		conf := config.Reader()
+		fd, err := watcher.NewWatcher()
+		if err != nil {
+			fmt.Printf("%v", err)
+		}
+		log.Printf("Listening in %s", conf.Path)
+		fd.Start(conf.Path, conf.Path)
+	default:
+		log.Fatal("Command don't know")
 	}
-
-	fd.Start(conf.Path, conf.Path)
-	// log.Printf("Listening in %s", absolutePath)
-
 	// select {}
 }

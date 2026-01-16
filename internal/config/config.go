@@ -9,7 +9,12 @@ import (
 )
 
 const (
-	dir string = "./config.yaml"
+	dir         string = "./config.yaml"
+	confExample string = `path: path/to/scan
+command:
+  - cmd
+  - args1
+  - args2`
 )
 
 type Config struct {
@@ -17,8 +22,15 @@ type Config struct {
 	Command []string `yaml:"command,flow"`
 }
 
-func CreateConf() {
-	println("TODO")
+func NewConf() {
+	file, err := os.Create("./config.yaml")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	if _, err = file.Write([]byte(confExample)); err != nil {
+		log.Fatal(err)
+	}
 }
 
 func Reader() *Config {
