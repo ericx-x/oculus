@@ -10,21 +10,32 @@ import (
 )
 
 const (
-	usage string = "usage:\n init - creates a new config file\n run - start scanning with the config defined in the file"
+	usage string = `usage: <name> <command>
+
+command-list: 
+	init - creates a new config file
+	run - start scanning with the config defined in the file
+`
 )
 
 func main() {
 	args := os.Args
 	if len(args) == 1 {
-		fmt.Fprintf(os.Stdout, usage)
+		fmt.Fprintf(os.Stderr, usage)
 		os.Exit(1)
 	}
 
 	switch args[1] {
 	case "init":
-		go config.NewConf()
+		err := config.NewConf()
+		if err != nil {
+			log.Fatal(err)
+		}
 	case "run":
-		conf := config.Reader()
+		conf, err := config.Reader()
+		if err != nil {
+			log.Fatal(err)
+		}
 		fd, err := watcher.NewWatcher()
 		if err != nil {
 			fmt.Printf("%v", err)

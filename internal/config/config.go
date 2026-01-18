@@ -22,21 +22,23 @@ type Config struct {
 	Command []string `yaml:"command,flow"`
 }
 
-func NewConf() {
-	file, err := os.Create("./config.yaml")
+func NewConf() error {
+	file, err := os.Create(dir)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
+	defer file.Close()
 
 	if _, err = file.Write([]byte(confExample)); err != nil {
-		log.Fatal(err)
+		return err
 	}
+	return nil
 }
 
-func Reader() *Config {
+func Reader() (*Config, error) {
 	file, err := os.Open(dir)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 	defer file.Close()
 
@@ -46,14 +48,14 @@ func Reader() *Config {
 		if err == io.EOF {
 			log.Println("No config found")
 		} else {
-			log.Fatal(err)
+			return nil, err
 		}
 	}
 
 	conf := Config{}
 	if err := yaml.Unmarshal(data[:n], &conf); err != nil {
-		log.Print(err)
+		return nil, err
 	}
 
-	return &conf
+	return &conf, nil
 }
