@@ -1,33 +1,20 @@
 package runner
 
 import (
-	"fmt"
-	"log"
 	"os"
 	"os/exec"
-	"strings"
 )
 
-// run execute the command passed as argument
-func Run(c string) {
-	commSlices := strings.Fields(c)
-
-	if len(commSlices) == 0 {
-		return
-	}
-
-	command := commSlices[0]
-	args := commSlices[:1]
-
-	cmd := exec.Command(command, args...)
-
+/*
+Take the slice of strings and execute the command
+*/
+func Run(c []string) error {
+	cmd := exec.Command(c[0], c[1:]...)
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
-
-	fmt.Println("Executing", command)
-	err := cmd.Run()
-
-	if err != nil {
-		log.Printf("Error executing the command %v", err)
+	cmd.Stdout = os.Stdout
+	if err := cmd.Run(); err != nil {
+		return err
 	}
+	return nil
 }
