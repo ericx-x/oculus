@@ -58,6 +58,9 @@ func Reader() (*Config, error) {
 	if err := yaml.Unmarshal(data[:n], &conf); err != nil {
 		return nil, err
 	}
+	if fs.ValidPath(conf.Path) {
+		return nil, fmt.Errorf("Invalid path %s", conf.Path)
+	}
 
 	return &conf, nil
 }
