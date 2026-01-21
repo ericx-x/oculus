@@ -1,7 +1,9 @@
 package config
 
 import (
+	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 
@@ -13,8 +15,8 @@ const (
 	confExample string = `path: path/to/scan
 command:
   - cmd
-  - args1
-  - args2`
+  - arg1
+  - arg2`
 )
 
 type Config struct {
