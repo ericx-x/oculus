@@ -2,7 +2,10 @@ package watcher
 
 import (
 	"fmt"
+	"io/fs"
 	"log"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/ericx-x/oculus/internal/runner"
@@ -26,45 +29,54 @@ func NewWatcher() (*FdWatcher, error) {
 	}, nil
 }
 
-// Start the closure for reading
-func (fw *FdWatcher) Start(p string, cmd string) {
-	err := fw.watcher.Add(p)
+/*
+Start the closure for reading
+*/
+func (fw *FdWatcher) Start(root string, cmd []string) error {
 	d := 500 * time.Millisecond
 	timer := time.NewTimer(d)
 	timer.Stop()
 
-	if err != nil {
-		log.Fatal(err)
-		return
+	watch := func(p string, e fs.DirEntry, err error) error {
+		if err == nil && e.IsDir() {
+			fw.watcher.Add(p)
+		}
+		return err
 	}
+	filepath.WalkDir(root, watch)
 
 	go func() {
 		defer fw.watcher.Close()
-
+		/*
+			Blocks for listen events from fsnotify
+		*/
 		for {
 			select {
 			case event, ok := <-fw.watcher.Events:
 				if !ok {
 					return
 				}
-				if event.Has(fsnotify.Create) || event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) || event.Has(fsnotify.Write) || event.Has(fsnotify.Chmod) {
-					fmt.Println("Event detected ", event.String())
-
+				if event.Has(fsnotify.Create) || event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) || event.Has(fsnotify.Write) {
 					timer.Reset(d)
+					fmt.Println("Event detected ", event.String())
+					if event.Op.String() == "CREATE" {
+						info, err := os.Stat(event.Name)
+						if err == nil && info.IsDir() {
+							filepath.WalkDir(event.Name, watch)
+						}
+					}
 				}
-
 			case err, ok := <-fw.watcher.Errors:
 				if !ok {
 					return
 				}
-				fmt.Printf("Error reported %v", err)
-
-			case <-timer.C:
+				log.Fatal(err)
+			case <-timer.C: // If no event reset the timer then executes the command
 				runner.Run(cmd)
-
 			case <-fw.done:
 				return
 			}
 		}
 	}()
+	return nil
 }
