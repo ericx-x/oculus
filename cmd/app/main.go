@@ -13,8 +13,8 @@ const (
 	usage string = `usage: <name> <command>
 
 command-list: 
-	init - creates a new config file
-	run - start scanning with the config defined in the file
+	"init" - creates a new config file
+	"run" - start scanning the path defined in the file
 `
 )
 
@@ -41,9 +41,13 @@ func main() {
 			fmt.Printf("%v", err)
 		}
 		log.Printf("Listening in %s", conf.Path)
-		fd.Start(conf.Path, conf.Path)
+		fd.Start(conf.Path, conf.Command)
 	default:
-		log.Fatal("Command don't know")
+		log.Fatal("Unknown command")
 	}
-	// select {}
+
+	/*
+		This select blocks the main thread
+	*/
+	select {}
 }
