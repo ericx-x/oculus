@@ -1,65 +1,53 @@
 package main
 
 import (
-	"flag"
+	"fmt"
 	"log"
-	"oculus/oculus/internal/runner"
-	"path/filepath"
+	"os"
 
-	"github.com/fsnotify/fsnotify"
+	"github.com/ericx-x/oculus/internal/config"
+	"github.com/ericx-x/oculus/internal/watcher"
+)
+
+const (
+	usage string = `usage: <name> <command>
+
+command-list: 
+	"init" - creates a new config file
+	"run" - start scanning the path defined in the file
+`
 )
 
 func main() {
-	path := flag.String("path", "./", "-path='Path to scan'")
-	command := flag.String("cmd", "echo 'Detected changes'", "Command to execute")
-	flag.Parse()
-
-	absolutePath, err := filepath.Abs(*path)
-
-	if err != nil {
-		log.Fatal(err)
+	args := os.Args
+	if len(args) == 1 {
+		fmt.Fprintf(os.Stderr, usage)
+		os.Exit(1)
 	}
 
-	watcher, err := fsnotify.NewWatcher()
-
-	if err != nil {
-		log.Fatal("Error creating the watchers", err.Error())
-	}
-	defer watcher.Close()
-
-	done := make(chan bool)
-
-	go func() {
-		for {
-			select {
-			case event, ok := <-watcher.Events:
-				if !ok {
-					return
-				}
-
-				if event.Has(fsnotify.Create) || event.Has(fsnotify.Write) {
-					log.Printf("Change detected, %s", event.Name)
-
-					runner.Run(*command)
-				}
-
-			case err, ok := <-watcher.Errors:
-				if !ok {
-					return
-				}
-
-				log.Printf("%s", err.Error())
-			}
+	switch args[1] {
+	case "init":
+		err := config.GenerateNewConfig()
+		if err != nil {
+			log.Fatal(err)
 		}
-	}()
-
-	err = watcher.Add(absolutePath)
-	if err != nil {
-		log.Fatal(err)
+	case "run":
+		conf, err := config.ProcessConfigFile()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fd, err := watcher.NewWatcher()
+		if err != nil {
+			fmt.Printf("%v", err)
+		}
+		log.Printf("Listening in %s", conf.Path)
+		fd.Start(conf.Path, conf.Command)
+	default:
+		log.Fatal("Unknown command")
 	}
 
-	log.Printf("Listening in %s", absolutePath)
-	log.Printf("Executing %s", *command)
-
-	<-done
+	/*
+		This select blocks the main thread
+	*/
+	select {}
 }
