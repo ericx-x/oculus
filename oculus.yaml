@@ -1,0 +1,11 @@
+dir: ./
+extensions:
+  - .go
+  - .rs
+  - .txt
+ignore-dir: 
+  - .git
+  - .node_modules
+command:
+  - go
+  - version

@@ -1,6 +1,6 @@
 BINARY_NAME=./bin/oculus
 
-GOCC=go
+GOCC= --compiler=gc
 GOBUILD=$(GOCC) build
 GOCLEAN=$(GOCC) clean
 GOTEST=$(GOCC) test
