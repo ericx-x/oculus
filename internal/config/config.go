@@ -59,6 +59,7 @@ func GenerateNewConfig() error {
 
 func unmarshallYAMLContent(bf []byte, n int) (*Config, error) {
 	conf := Config{}
+
 	if err := yaml.Unmarshal(bf[:n], &conf); err != nil {
 		return nil, err
 	}
@@ -79,7 +80,7 @@ func unmarshallYAMLContent(bf []byte, n int) (*Config, error) {
 }
 
 func readFileContent(f *os.File) (*Config, error) {
-	buffer := make([]byte, 100)
+	buffer := make([]byte, 1024)
 
 	n, err := f.Read(buffer)
 	if err != nil {
