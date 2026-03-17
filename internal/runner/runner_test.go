@@ -1,12 +1,15 @@
 package runner
 
 import (
+	"context"
 	"testing"
 )
 
 type Cases struct {
 	cmd []string
 }
+
+var ctx context.Context
 
 func TestRunner(t *testing.T) {
 	c := []Cases{
@@ -15,7 +18,7 @@ func TestRunner(t *testing.T) {
 	}
 
 	for _, cmd := range c {
-		if err := Run(cmd.cmd); err != nil {
+		if err := Run(ctx, cmd.cmd); err != nil {
 			t.Error(err)
 		}
 	}

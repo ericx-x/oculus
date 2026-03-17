@@ -1,20 +1,35 @@
 package runner
 
 import (
+	"context"
 	"log"
 	"os"
 	"os/exec"
 )
 
-// Take the slice of strings and execute the command
-func Run(c []string) error {
-	log.Println("Runing", c)
-	cmd := exec.Command(c[0], c[1:]...)
-	cmd.Stderr = os.Stderr
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	if err := cmd.Run(); err != nil {
-		return err
-	}
-	return nil
+var currentCmd *exec.Cmd
+
+func Run(ctx context.Context, c []string) error {
+    if currentCmd != nil && currentCmd.Process != nil {
+        currentCmd.Process.Kill() 
+        currentCmd.Wait()
+    }
+    
+    currentCmd = exec.CommandContext(ctx, c[0], c[1:]...)
+    currentCmd.Stderr = os.Stderr
+    currentCmd.Stdin = os.Stdin
+    currentCmd.Stdout = os.Stdout
+    
+    if err := currentCmd.Start(); err != nil {
+        return err
+    }
+
+    go func() {
+        err := currentCmd.Wait()
+        if err != nil {
+            log.Printf("Proceso finalizado: %v\n", err)
+        }
+    }()
+
+    return nil
 }
