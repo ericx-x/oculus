@@ -1,49 +1,49 @@
 package watcher
 
 import (
+	"context"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
+	"github.com/ericx-x/oculus/internal/config"
 	"github.com/ericx-x/oculus/internal/runner"
 	"github.com/fsnotify/fsnotify"
 )
 
-type WatcherS struct {
+type Watcher struct {
 	watcher *fsnotify.Watcher
-	done    chan bool
 }
 
-func NewWatcher() (*WatcherS, error) {
+func NewWatcher() (*Watcher, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
 	}
 
-	return &WatcherS{
+	return &Watcher{
 		watcher: w,
-		done:    make(chan bool),
 	}, nil
 }
 
 // Start the closure for reading
-func (fw *WatcherS) Start(root string, ext []string, ignoreDirs []string, cmd []string) error {
+func (fw *Watcher) Start(conf *config.Config, ctx context.Context, wg *sync.WaitGroup) error {
 	// Set a timer to debounce events stream
-	d := 500 * time.Millisecond
+	d := 1 * time.Second
 	timer := time.NewTimer(d)
 	timer.Stop()
+	defer wg.Done()
 
-	// Function to skip especified dirs and extentions
+	// Walk Function to skip especified dirs and extentions
 	watch := func(p string, e fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
+		if err != nil { return err }
 
 		// Compare the ignore slice with the created dir
-		if e.IsDir() && slices.Contains(ignoreDirs, e.Name()) {
+		if e.IsDir() && slices.Contains(conf.IgnoreDir, e.Name()) {
 			return filepath.SkipDir
 		}
 
@@ -51,38 +51,32 @@ func (fw *WatcherS) Start(root string, ext []string, ignoreDirs []string, cmd []
 		return nil
 	}
 
-	filepath.WalkDir(root, watch)
+	filepath.WalkDir(conf.Dir, watch)
 
-	go func() {
+	go func(ctx context.Context) {
 		defer fw.watcher.Close()
 
 		// Blocks for listen events from fsnotify
 		for {
 			select {
 			case event, ok := <-fw.watcher.Events:
-				if !ok {
-					return
-				}
+				if !ok { return }
 
 				if event.Has(fsnotify.Create) || event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) || event.Has(fsnotify.Write) {
 					e := filepath.Ext(event.Name)
-					log.Printf("Event detected %v", event.String())
 					isDir := false
 
 					if event.Has(fsnotify.Remove) {
-						log.Printf("Event detected %v", event.String())
 						timer.Reset(d)
 						continue
 					}
 
 					// Track the file info
-					info, err := os.Stat(event.Name)
-					if err != nil {
-						continue
-					}
+					info, err := os.Lstat(event.Name)
+					if err != nil { continue }
 
 					// Only if is directory or the extension is desire
-					if isDir || slices.Contains(ext, e) {
+					if isDir || slices.Contains(conf.Extensions, e) {
 						if event.Has(fsnotify.Write) || event.Has(fsnotify.Create) || event.Has(fsnotify.Remove) || event.Has(fsnotify.Chmod) || event.Has(fsnotify.Rename) {
 							if event.Has(fsnotify.Create) && info.IsDir() {
 								filepath.WalkDir(event.Name, watch)
@@ -93,17 +87,15 @@ func (fw *WatcherS) Start(root string, ext []string, ignoreDirs []string, cmd []
 					}
 				}
 			case err, ok := <-fw.watcher.Errors:
-				if !ok {
-					return
-				}
+				if !ok { return }
 				log.Fatal(err)
 			case <-timer.C: // If no event reset the timer then executes the command
-				go runner.Run(cmd)
-			case <-fw.done:
+				runner.Run(ctx, conf.Command)
+			case <-ctx.Done():
 				return
 			}
 		}
-	}()
+	}(ctx)
 
 	return nil
 }
