@@ -48,7 +48,7 @@ func main() {
 		wg.Add(1)
 		fd.Start(conf, ctx, &wg)
 	default:
-		log.Fatal("Unknown command")
+		log.Fatal("Unknown command \n")
 	}
 
 	<-ctx.Done()

@@ -1,11 +1,9 @@
 dir: ./
 extensions:
   - .go
-  - .rs
-  - .txt
 ignore-dir: 
   - .git
-  - .node_modules
+  - test
 command:
-  - go
-  - version
+  - make
+  - run 

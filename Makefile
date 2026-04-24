@@ -1,16 +1,19 @@
 BINARY_NAME=./bin/oculus
 
-GOCC= --compiler=gc
-GOBUILD=$(GOCC) build
+GOCC=go
+GOBUILD=$(GOCC) build --compiler=gc
 GOCLEAN=$(GOCC) clean
 GOTEST=$(GOCC) test
 GOGET=$(GOCC) get
 
-all: build
+.PHONY: build
 
 build: 
-	$(GOBUILD) -o $(BINARY_NAME) ./cmd/oculus/
+	@$(GOBUILD) -o $(BINARY_NAME) ./cmd/oculus/
 
+run: build
+	@./bin/oculus run
+	
 test: 
 	$(GOTEST) -v ./...
 
@@ -21,9 +24,6 @@ clean:
 deps:
 	$(GOGET) -v ./...
 
-run: 
-	./bin/oculus run
-	
 build-all:
 	GOOS=linux GOARCH=amd64 $(GOBUILD) -o $(BINARY_NAME)-linux-amd64
 	GOOS=windows GOARCH=amd64 $(GOBUILD) -o $(BINARY_NAME)-windows-amd64.exe
