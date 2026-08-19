@@ -40,7 +40,9 @@ func (fw *Watcher) Start(conf *config.Config, ctx context.Context, wg *sync.Wait
 
 	// Walk Function to skip especified dirs and extentions
 	watch := func(p string, e fs.DirEntry, err error) error {
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 
 		// Compare the ignore slice with the created dir
 		if e.IsDir() && slices.Contains(conf.IgnoreDir, e.Name()) {
@@ -60,7 +62,9 @@ func (fw *Watcher) Start(conf *config.Config, ctx context.Context, wg *sync.Wait
 		for {
 			select {
 			case event, ok := <-fw.watcher.Events:
-				if !ok { return }
+				if !ok {
+					return
+				}
 
 				if event.Has(fsnotify.Create) || event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) || event.Has(fsnotify.Write) {
 					e := filepath.Ext(event.Name)
@@ -73,7 +77,9 @@ func (fw *Watcher) Start(conf *config.Config, ctx context.Context, wg *sync.Wait
 
 					// Track the file info
 					info, err := os.Lstat(event.Name)
-					if err != nil { continue }
+					if err != nil {
+						continue
+					}
 
 					// Only if is directory or the extension is desire
 					if isDir || slices.Contains(conf.Extensions, e) {
@@ -87,7 +93,9 @@ func (fw *Watcher) Start(conf *config.Config, ctx context.Context, wg *sync.Wait
 					}
 				}
 			case err, ok := <-fw.watcher.Errors:
-				if !ok { return }
+				if !ok {
+					return
+				}
 				log.Fatal(err)
 			case <-timer.C: // If no event reset the timer then executes the command
 				runner.Run(ctx, conf.Command)

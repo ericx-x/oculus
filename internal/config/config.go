@@ -3,35 +3,13 @@ package config
 import (
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-
-	"gopkg.in/yaml.v3"
 )
 
 const (
 	configDir            string = "./oculus.yaml"
-	configContentExample string = `dir: path/to/scan
-extensions: 
-  - .go
-  - .rs
-  - .txt
-ignore-dir:
-  - .git
-  - .node_modules
-command:
-  - cmd
-  - arg1
-  - arg2
-  `
+	configContentExample string = ``
 )
-
-type Config struct {
-	Dir        string   `yaml:"dir,omitempty"`
-	Extensions []string `yaml:"extensions,flow"`
-	IgnoreDir  []string `yaml:"ignore-dir,flow"`
-	Command    []string `yaml:"command,flow"`
-}
 
 // Write the content template
 func writeContentExample(f *os.File) error {
@@ -57,28 +35,6 @@ func GenerateNewConfig() error {
 	return nil
 }
 
-func unmarshallYAMLContent(bf []byte, n int) (*Config, error) {
-	conf := Config{}
-
-	if err := yaml.Unmarshal(bf[:n], &conf); err != nil {
-		return nil, err
-	}
-
-	if fs.ValidPath(conf.Dir) {
-		return nil, fmt.Errorf("invalid path %v", conf.Dir)
-	}
-
-	if len(conf.Extensions) == 0 {
-		return nil, fmt.Errorf("a least one file extension is needed")
-	}
-
-	if len(conf.Command) == 0 {
-		return nil, fmt.Errorf("command is needed for reactions")
-	}
-
-	return &conf, nil
-}
-
 func readFileContent(f *os.File) (*Config, error) {
 	buffer := make([]byte, 1024)
 
@@ -100,6 +56,7 @@ func readFileContent(f *os.File) (*Config, error) {
 }
 
 func ProcessConfigFile() (*Config, error) {
+	// TODO: generate a dir flag to read config from outside the workspace
 	f, err := os.Open(configDir)
 	if err != nil {
 		return nil, err
