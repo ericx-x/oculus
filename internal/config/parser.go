@@ -2,21 +2,26 @@ package config
 
 import (
 	"fmt"
-	"io/fs"
+	"os"
 
 	"gopkg.in/yaml.v3"
 )
 
-type Config struct {
-	ToScan struct {
-		Directories []string `yaml:"directories,flow"`
-		Files       []string `yaml:"files,flow,omitempty"`
-	}
-	Extensions []string `yaml:"extensions,flow"`
-	IgnoreDir  []string `yaml:"ignore-dir,flow"`
-	Command    []string `yaml:"command,flow"`
+// ScanConfig defines the target directories and files to scan.
+type ScanConfig struct {
+	Directories []string `yaml:"directories,omitempty"`
+	Files       []string `yaml:"files,omitempty"`
 }
 
+// Config holds the complete Oculus configuration settings.
+type Config struct {
+	ToScan     ScanConfig `yaml:"to-scan"`
+	Extensions []string   `yaml:"extensions"`
+	IgnoreDir  []string   `yaml:"ignore-dir"`
+	Command    []string   `yaml:"command"`
+}
+
+// unmarshallYAMLContent parses raw YAML bytes and validates the configuration fields.
 func unmarshallYAMLContent(bf []byte, n int) (*Config, error) {
 	conf := Config{}
 
@@ -24,14 +29,38 @@ func unmarshallYAMLContent(bf []byte, n int) (*Config, error) {
 		return nil, err
 	}
 
-	for _, v := range conf.ToScan.Directories {
-		if fs.ValidPath(v) {
-			return nil, fmt.Errorf("invalid path %v", v)
+	if len(conf.ToScan.Directories) == 0 && len(conf.ToScan.Files) == 0 {
+		return nil, fmt.Errorf("at least one directory or file to scan is needed")
+	}
+
+	for _, dir := range conf.ToScan.Directories {
+		if dir == "" {
+			return nil, fmt.Errorf("invalid path: empty directory path")
+		}
+		info, err := os.Stat(dir)
+		if err != nil {
+			return nil, fmt.Errorf("invalid path %v: %w", dir, err)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("invalid path %v: expected a directory", dir)
+		}
+	}
+
+	for _, file := range conf.ToScan.Files {
+		if file == "" {
+			return nil, fmt.Errorf("invalid path: empty file path")
+		}
+		info, err := os.Stat(file)
+		if err != nil {
+			return nil, fmt.Errorf("invalid path %v: %w", file, err)
+		}
+		if info.IsDir() {
+			return nil, fmt.Errorf("invalid path %v: expected a file", file)
 		}
 	}
 
 	if len(conf.Extensions) == 0 {
-		return nil, fmt.Errorf("a least one file extension is needed")
+		return nil, fmt.Errorf("at least one file extension is needed")
 	}
 
 	if len(conf.Command) == 0 {
