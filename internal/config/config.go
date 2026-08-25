@@ -8,18 +8,31 @@ import (
 
 const (
 	configDir            string = "./oculus.yaml"
-	configContentExample string = `to-scan:
+	configContentExample string = `# ==============================================================================
+# TARGET LOCATIONS TO SCAN
+# ==============================================================================
+to-scan:
   directories:
-    - internal
+    - ./internal
   files:
     - Dockerfile
+  ignore:
+    - "**/.git/**"
+    - "**/node_modules/**"
+    - "**/*.tmp"
+
+# ==============================================================================
+# DAEMON SETTINGS
+# ==============================================================================
+daemon:
+  enabled: false
+  pid_file: "./.oculus.pid"
+  work_dir: "."
+
 extensions:
   - .go
   - .txt
-ignore-dir:
-  - .git
-  - test
-  - node_modules
+
 command:
   - echo
   - "Work"
