@@ -8,16 +8,16 @@ GOGET=$(GOCC) get
 
 .PHONY: build
 
-build: 
-	@$(GOBUILD) -o $(BINARY_NAME) ./cmd/oculus/
+build:
+	@$(GOBUILD) -o $(BINARY_NAME) ./core/oculus/
 
 run: build
 	@./bin/oculus run
-	
-test: 
+
+test:
 	$(GOTEST) -v ./...
 
-clean: 
+clean:
 	$(GOCLEAN)
 	rm -f $(BINARY_NAME)
 
@@ -25,7 +25,6 @@ deps:
 	$(GOGET) -v ./...
 
 build-all:
-	GOOS=linux GOARCH=amd64 $(GOBUILD) -o $(BINARY_NAME)-linux-amd64
-	GOOS=windows GOARCH=amd64 $(GOBUILD) -o $(BINARY_NAME)-windows-amd64.exe
-	GOOS=darwin GOARCH=amd64 $(GOBUILD) -o $(BINARY_NAME)-darwin-amd64
-	
+	GOOS=linux GOARCH=amd64 $(GOBUILD) -o $(BINARY_NAME)-linux-amd64 ./core/oculus/
+	GOOS=windows GOARCH=amd64 $(GOBUILD) -o $(BINARY_NAME)-windows-amd64.exe ./core/oculus/
+	GOOS=darwin GOARCH=amd64 $(GOBUILD) -o $(BINARY_NAME)-darwin-amd64 ./core/oculus/

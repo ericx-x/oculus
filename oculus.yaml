@@ -1,9 +1,31 @@
-dir: ./
+# ==============================================================================
+# TARGET LOCATIONS TO SCAN
+# ==============================================================================
+to-scan:
+  directories:
+    - ./internal
+    - ./core/oculus
+  files:
+    - Dockerfile
+  ignore:
+    - "**/.git/**"
+    - "**/node_modules/**"
+    - "**/*.tmp"
+
+# ==============================================================================
+# DAEMON SETTINGS
+# ==============================================================================
+daemon:
+  enabled: false
+  pid_file: "./.oculus.pid"
+  work_dir: "."
+
 extensions:
   - .go
-ignore-dir: 
-  - .git
-  - test
+  - .txt
+
 command:
-  - make
-  - run 
+  - echo
+  - "Work"
+
+
