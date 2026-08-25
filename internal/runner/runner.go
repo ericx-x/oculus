@@ -11,7 +11,8 @@ import (
 
 var (
 	mu         sync.Mutex
-	currentCmd *exec.Cmd
+	cancelPrev context.CancelFunc
+	donePrev   chan struct{}
 )
 
 // Run terminates any currently running process and starts a new execution of the provided command.
@@ -23,22 +24,35 @@ func Run(ctx context.Context, c []string) error {
 	mu.Lock()
 	defer mu.Unlock()
 
-	if currentCmd != nil && currentCmd.Process != nil {
-		_ = currentCmd.Process.Kill()
-		_ = currentCmd.Wait()
+	// Terminate previous execution and wait for its completion to avoid race conditions
+	if cancelPrev != nil {
+		cancelPrev()
+		if donePrev != nil {
+			<-donePrev
+		}
 	}
 
-	currentCmd = exec.CommandContext(ctx, c[0], c[1:]...)
-	currentCmd.Stderr = os.Stderr
-	currentCmd.Stdin = os.Stdin
-	currentCmd.Stdout = os.Stdout
+	cmdCtx, cmdCancel := context.WithCancel(ctx)
+	cmdDone := make(chan struct{})
 
-	if err := currentCmd.Start(); err != nil {
+	cmd := exec.CommandContext(cmdCtx, c[0], c[1:]...)
+	cmd.Stderr = os.Stderr
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+
+	if err := cmd.Start(); err != nil {
+		cmdCancel()
+		close(cmdDone)
+		cancelPrev = nil
+		donePrev = nil
 		return err
 	}
 
-	cmd := currentCmd
+	cancelPrev = cmdCancel
+	donePrev = cmdDone
+
 	go func() {
+		defer close(cmdDone)
 		err := cmd.Wait()
 		if err != nil {
 			log.Printf("Process finished: %v\n", err)

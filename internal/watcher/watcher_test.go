@@ -65,9 +65,13 @@ func TestWatcher_Start(t *testing.T) {
 		ToScan: config.ScanConfig{
 			Directories: []string{watchSubDir},
 			Files:       []string{watchFile},
+			Ignore: []string{
+				"**/ignored/**",
+				"**/*.tmp",
+				"**/.git/**",
+			},
 		},
 		Extensions: []string{".go"},
-		IgnoreDir:  []string{"ignored"},
 		Command:    []string{"echo", "reaction"},
 	}
 
@@ -98,6 +102,24 @@ func TestWatcher_Start(t *testing.T) {
 		t.Fatalf("failed to write go file: %v", err)
 	}
 
+	// Write to an ignored file in watched dir (should be safely ignored)
+	tmpIgnoredFile := filepath.Join(watchSubDir, "cache.tmp")
+	if err := os.WriteFile(tmpIgnoredFile, []byte("temp"), 0644); err != nil {
+		t.Fatalf("failed to write temp file: %v", err)
+	}
+
+	// Create a new sub-directory in watched dir
+	nestedDir := filepath.Join(watchSubDir, "nested")
+	if err := os.MkdirAll(nestedDir, 0755); err != nil {
+		t.Fatalf("failed to create nested dir: %v", err)
+	}
+
+	// Create a new ignored directory in watched dir
+	gitDir := filepath.Join(watchSubDir, ".git")
+	if err := os.MkdirAll(gitDir, 0755); err != nil {
+		t.Fatalf("failed to create git dir: %v", err)
+	}
+
 	// Cancel context to stop watcher
 	cancel()
 	done := make(chan struct{})
@@ -113,3 +135,4 @@ func TestWatcher_Start(t *testing.T) {
 		t.Fatal("Watcher did not stop within timeout after context cancellation")
 	}
 }
+
