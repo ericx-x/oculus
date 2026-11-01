@@ -8,34 +8,31 @@ import (
 
 const (
 	configDir            string = "./oculus.yaml"
-	configContentExample string = `# ==============================================================================
-# TARGET LOCATIONS TO SCAN
-# ==============================================================================
-to-scan:
-  directories:
-    - ./internal
-  files:
-    - Dockerfile
-  ignore:
-    - "**/.git/**"
-    - "**/node_modules/**"
-    - "**/*.tmp"
-
-# ==============================================================================
-# DAEMON SETTINGS
-# ==============================================================================
+	configContentExample string = `
 daemon:
   enabled: false
   pid_file: "./.oculus.pid"
   work_dir: "."
+rules:
+  - name: "Go Hot-Reload"
+    enabled: true
+    pattern: "./internal/**/*.go"
+    events: ["modify", "create"]
+    debounce_ms: 300
+    command: "go build -o ./bin/app ./core/oculus/main.go"
+    timeout_seconds: 30
 
-extensions:
-  - .go
-  - .txt
-
-command:
-  - echo
-  - "Work"
+  - name: "Docker Rebuild"
+    enabled: true
+    pattern: "**/Dockerfile*"
+    events: ["modify"]
+    debounce_ms: 1000
+    command: "docker build -t my-app:latest ."
+    timeout_seconds: 120
+ignore:
+  - "**/.git/**"
+  - "**/node_modules/**"
+  - "**/*.tmp"
 `
 )
 
@@ -69,6 +66,7 @@ func readFileContent(f *os.File) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if len(data) == 0 {
 		return nil, fmt.Errorf("no content found in config file")
 	}
@@ -88,6 +86,7 @@ func ProcessConfigFile() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	defer f.Close()
 
 	fc, err := readFileContent(f)
