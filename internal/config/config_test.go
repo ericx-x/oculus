@@ -8,13 +8,6 @@ import (
 )
 
 func TestUnmarshallYAMLContent_Validation(t *testing.T) {
-	// Create temporary directory and file for testing valid paths
-	tmpDir := t.TempDir()
-	tmpFile := filepath.Join(tmpDir, "sample.txt")
-	if err := os.WriteFile(tmpFile, []byte("content"), 0644); err != nil {
-		t.Fatalf("failed to create temp file: %v", err)
-	}
-
 	tests := []struct {
 		name        string
 		input       string
@@ -22,70 +15,57 @@ func TestUnmarshallYAMLContent_Validation(t *testing.T) {
 		errContains string
 	}{
 		{
-			name: "Success: Valid directories, files, and ignore patterns",
+			name: "Success: Single valid rule",
 			input: `
-to-scan:
-  directories:
-    - ` + tmpDir + `
-  files:
-    - ` + tmpFile + `
-  ignore:
-    - "**/.git/**"
-    - "**/node_modules/**"
-    - "**/*.tmp"
-extensions:
-  - .go
-  - .txt
-command:
-  - echo
-  - "Hello"
+rules:
+  - name: "Go Hot-Reload"
+    enabled: true
+    pattern: "**/*.go"
+    events: ["modify", "create"]
+    debounce_ms: 300
+    command: "go build ./..."
+    timeout_seconds: 30
 `,
 			wantErr: false,
 		},
 		{
-			name: "Success: Valid directories only",
+			name: "Success: Unexpected rule requires no command",
 			input: `
-to-scan:
-  directories:
-    - ` + tmpDir + `
-extensions:
-  - .go
-command:
-  - echo
-  - "Hello"
+rules:
+  - name: "Security Watcher"
+    enabled: true
+    pattern: "config/**/*.env"
+    events: ["modify", "delete"]
+    unexpected: true
 `,
 			wantErr: false,
 		},
 		{
-			name: "Success: Valid files only",
+			name: "Success: Full config with ignore and logging",
 			input: `
-to-scan:
-  files:
-    - ` + tmpFile + `
-extensions:
-  - .txt
-command:
-  - echo
-  - "Hello"
-`,
-			wantErr: false,
-		},
-		{
-			name: "Success: Full config with rules from docs",
-			input: `
-to-scan:
-  directories:
-    - ` + tmpDir + `
-  files:
-    - ` + tmpFile + `
-  ignore:
-    - "**/.git/**"
-    - "**/node_modules/**"
-    - "**/*.tmp"
 daemon:
   enabled: true
   pid_file: "./.oculus.pid"
   work_dir: "."
+rules:
+  - name: "Go Hot-Reload"
+    enabled: true
+    pattern: "**/*.go"
+    events: ["modify", "create"]
+    debounce_ms: 300
+    command: "go build -o ./bin/app main.go"
+    timeout_seconds: 30
+  - name: "Docker Rebuild"
+    enabled: true
+    pattern: "**/Dockerfile*"
+    events: ["modify"]
+    debounce_ms: 1000
+    command: "docker build -t my-app:latest ."
+    timeout_seconds: 120
+ignore:
+  - "**/.git/**"
+  - "**/node_modules/**"
+  - "**/*.tmp"
 logging:
   enabled: true
   path: "./logs/oculus.log"
@@ -96,14 +76,6 @@ logging:
     max_size_mb: 10
     max_backups: 5
     compress: true
-rules:
-  - name: "Go Hot-Reload"
-    enabled: true
-    pattern: "**/*.go"
-    events: ["modify", "create"]
-    debounce_ms: 300
-    command: "go build -o ./bin/app main.go"
-    timeout_seconds: 30
 notifications:
   enabled: true
   trigger_on: "unexpected"
@@ -124,145 +96,58 @@ notifications:
 			wantErr: false,
 		},
 		{
-			name: "Error: Missing to-scan",
+			name: "Error: No rules defined",
 			input: `
-extensions:
-  - .go
-command:
-  - echo
-  - "Hello"
+daemon:
+  enabled: false
 `,
 			wantErr:     true,
-			errContains: "at least one directory or file to scan is needed",
+			errContains: "at least one rule is required",
 		},
 		{
-			name: "Error: Missing extensions when no rules",
+			name: "Error: Rule missing pattern",
 			input: `
-to-scan:
-  directories:
-    - ` + tmpDir + `
-command:
-  - echo
-  - "Hello"
+rules:
+  - name: "No Pattern"
+    enabled: true
+    command: "echo hi"
 `,
 			wantErr:     true,
-			errContains: "at least one file extension is needed",
+			errContains: "pattern is required",
 		},
 		{
-			name: "Error: Missing command when no rules",
+			name: "Error: Rule missing command and not unexpected",
 			input: `
-to-scan:
-  directories:
-    - ` + tmpDir + `
-extensions:
-  - .go
+rules:
+  - name: "No Command"
+    enabled: true
+    pattern: "**/*.go"
 `,
 			wantErr:     true,
-			errContains: "command is needed for reactions",
+			errContains: "command is required",
 		},
 		{
-			name: "Error: Invalid directory path (does not exist)",
+			name: "Error: Invalid glob pattern in rule",
 			input: `
-to-scan:
-  directories:
-    - non/existent/dir
-extensions:
-  - .go
-command:
-  - echo
-  - "Hello"
+rules:
+  - name: "Invalid Rule"
+    enabled: true
+    pattern: "[a-"
+    command: "echo hi"
 `,
 			wantErr:     true,
-			errContains: "invalid path non/existent/dir",
-		},
-		{
-			name: "Error: Empty directory path",
-			input: `
-to-scan:
-  directories:
-    - ""
-extensions:
-  - .go
-command:
-  - echo
-  - "Hello"
-`,
-			wantErr:     true,
-			errContains: "invalid path: empty directory path",
-		},
-		{
-			name: "Error: Directory path is actually a file",
-			input: `
-to-scan:
-  directories:
-    - ` + tmpFile + `
-extensions:
-  - .go
-command:
-  - echo
-  - "Hello"
-`,
-			wantErr:     true,
-			errContains: "expected a directory",
-		},
-		{
-			name: "Error: File path is actually a directory",
-			input: `
-to-scan:
-  files:
-    - ` + tmpDir + `
-extensions:
-  - .go
-command:
-  - echo
-  - "Hello"
-`,
-			wantErr:     true,
-			errContains: "expected a file",
-		},
-		{
-			name: "Error: Invalid file path (does not exist)",
-			input: `
-to-scan:
-  files:
-    - non/existent/file.txt
-extensions:
-  - .go
-command:
-  - echo
-  - "Hello"
-`,
-			wantErr:     true,
-			errContains: "invalid path non/existent/file.txt",
-		},
-		{
-			name: "Error: Empty file path",
-			input: `
-to-scan:
-  files:
-    - ""
-extensions:
-  - .go
-command:
-  - echo
-  - "Hello"
-`,
-			wantErr:     true,
-			errContains: "invalid path: empty file path",
+			errContains: "bad glob pattern",
 		},
 		{
 			name: "Error: Empty ignore pattern",
 			input: `
-to-scan:
-  directories:
-    - ` + tmpDir + `
-  ignore:
-    - "   "
-extensions:
-  - .go
-command:
-  - echo
-  - "Hello"
+rules:
+  - name: "Go Hot-Reload"
+    enabled: true
+    pattern: "**/*.go"
+    command: "go build ./..."
+ignore:
+  - "   "
 `,
 			wantErr:     true,
 			errContains: "invalid ignore pattern: empty pattern",
@@ -270,29 +155,13 @@ command:
 		{
 			name: "Error: Invalid glob pattern in ignore",
 			input: `
-to-scan:
-  directories:
-    - ` + tmpDir + `
-  ignore:
-    - "[a-"
-extensions:
-  - .go
-command:
-  - echo
-  - "Hello"
-`,
-			wantErr:     true,
-			errContains: "bad glob pattern",
-		},
-		{
-			name: "Error: Invalid glob pattern in rules",
-			input: `
-to-scan:
-  directories:
-    - ` + tmpDir + `
 rules:
-  - name: "Invalid Rule"
-    pattern: "[a-"
+  - name: "Go Hot-Reload"
+    enabled: true
+    pattern: "**/*.go"
+    command: "go build ./..."
+ignore:
+  - "[a-"
 `,
 			wantErr:     true,
 			errContains: "bad glob pattern",
@@ -321,7 +190,6 @@ rules:
 }
 
 func TestGenerateAndProcessConfigFile(t *testing.T) {
-	// Temporarily change working directory to temp dir
 	tmpDir := t.TempDir()
 	origWd, err := os.Getwd()
 	if err != nil {
@@ -333,33 +201,28 @@ func TestGenerateAndProcessConfigFile(t *testing.T) {
 		t.Fatalf("failed to chdir to temp dir: %v", err)
 	}
 
-	// Create internal directory and Dockerfile to satisfy default template paths
+	// Create the directories referenced by the default template
 	if err := os.MkdirAll("internal", 0755); err != nil {
 		t.Fatalf("failed to create internal dir: %v", err)
 	}
-	if err := os.WriteFile("Dockerfile", []byte("# test"), 0644); err != nil {
-		t.Fatalf("failed to create Dockerfile: %v", err)
+	if err := os.MkdirAll("core/oculus", 0755); err != nil {
+		t.Fatalf("failed to create core/oculus dir: %v", err)
 	}
 
-	// Test GenerateNewConfig
 	if err := GenerateNewConfig(); err != nil {
 		t.Fatalf("GenerateNewConfig() failed: %v", err)
 	}
 
-	// Test ProcessConfigFile
 	conf, err := ProcessConfigFile()
 	if err != nil {
 		t.Fatalf("ProcessConfigFile() failed: %v", err)
 	}
 
-	if len(conf.ToScan.Directories) != 1 || conf.ToScan.Directories[0] != "./internal" {
-		t.Errorf("unexpected ToScan.Directories: %v", conf.ToScan.Directories)
+	if len(conf.Rules) == 0 {
+		t.Errorf("expected at least one rule in generated config, got 0")
 	}
-	if len(conf.ToScan.Files) != 1 || conf.ToScan.Files[0] != "Dockerfile" {
-		t.Errorf("unexpected ToScan.Files: %v", conf.ToScan.Files)
-	}
-	if len(conf.ToScan.Ignore) != 3 {
-		t.Errorf("unexpected ToScan.Ignore count: %v", conf.ToScan.Ignore)
+	if len(conf.Ignore) == 0 {
+		t.Errorf("expected ignore patterns in generated config, got 0")
 	}
 }
 
@@ -377,4 +240,3 @@ func TestReadFileContent_Empty(t *testing.T) {
 		t.Errorf("expected error for empty file, got nil")
 	}
 }
-
