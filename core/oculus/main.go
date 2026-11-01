@@ -33,7 +33,11 @@ func runWatcher(ctx context.Context, conf *config.Config) error {
 	}
 	defer w.Close()
 
-	log.Printf("Listening in directories: %v, files: %v... \n", conf.ToScan.Directories, conf.ToScan.Files)
+	names := make([]string, len(conf.Rules))
+	for i, r := range conf.Rules {
+		names[i] = r.Name
+	}
+	log.Printf("Listening with %d rule(s): %v\n", len(conf.Rules), names)
 
 	var wg sync.WaitGroup
 	wg.Add(1)

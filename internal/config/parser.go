@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -40,7 +39,7 @@ type LoggingConfig struct {
 	Rotation   RotationConfig `yaml:"rotation"`
 }
 
-// RuleConfig defines file patterns, system event triggers, and commands to execute.
+// RuleConfig defines a file pattern, the events that trigger it, and the command to run.
 type RuleConfig struct {
 	Name           string   `yaml:"name"`
 	Enabled        bool     `yaml:"enabled"`
@@ -79,17 +78,13 @@ type NotificationsConfig struct {
 }
 
 // Config holds the complete Oculus configuration settings.
+// Rules are the sole API for defining what to watch and what to execute on changes.
 type Config struct {
-	ToScan        ScanConfig          `yaml:"to-scan"`
 	Daemon        DaemonConfig        `yaml:"daemon,omitempty"`
+	Rules         []RuleConfig        `yaml:"rules"`
+	Ignore        []string            `yaml:"ignore,omitempty"`
 	Logging       LoggingConfig       `yaml:"logging,omitempty"`
-	Rules         []RuleConfig        `yaml:"rules,omitempty"`
 	Notifications NotificationsConfig `yaml:"notifications,omitempty"`
-
-	// Legacy configuration fields
-	Extensions []string `yaml:"extensions,omitempty"`
-	IgnoreDir  []string `yaml:"ignore-dir,omitempty"`
-	Command    []string `yaml:"command,omitempty"`
 }
 
 // unmarshallYAMLContent parses raw YAML bytes and validates the configuration fields.
@@ -100,57 +95,33 @@ func unmarshallYAMLContent(bf []byte, n int) (*Config, error) {
 		return nil, err
 	}
 
-	if len(conf.ToScan.Directories) == 0 && len(conf.ToScan.Files) == 0 {
-		return nil, fmt.Errorf("at least one directory or file to scan is needed")
+	if len(conf.Rules) == 0 {
+		return nil, fmt.Errorf("at least one rule is required")
 	}
 
-	for _, dir := range conf.ToScan.Directories {
-		if dir == "" {
-			return nil, fmt.Errorf("invalid path: empty directory path")
+	for _, rule := range conf.Rules {
+		// Skip validation for disabled rules; the watcher ignores them at runtime.
+		if !rule.Enabled {
+			continue
 		}
-		info, err := os.Stat(dir)
-		if err != nil {
-			return nil, fmt.Errorf("invalid path %v: %w", dir, err)
+		if strings.TrimSpace(rule.Pattern) == "" {
+			return nil, fmt.Errorf("rule %q: pattern is required", rule.Name)
 		}
-		if !info.IsDir() {
-			return nil, fmt.Errorf("invalid path %v: expected a directory", dir)
+		if !doublestar.ValidatePattern(rule.Pattern) {
+			return nil, fmt.Errorf("rule %q: invalid pattern %q: bad glob pattern", rule.Name, rule.Pattern)
 		}
-	}
-
-	for _, file := range conf.ToScan.Files {
-		if file == "" {
-			return nil, fmt.Errorf("invalid path: empty file path")
-		}
-		info, err := os.Stat(file)
-		if err != nil {
-			return nil, fmt.Errorf("invalid path %v: %w", file, err)
-		}
-		if info.IsDir() {
-			return nil, fmt.Errorf("invalid path %v: expected a file", file)
+		if !rule.Unexpected && strings.TrimSpace(rule.Command) == "" {
+			return nil, fmt.Errorf("rule %q: command is required (or set unexpected: true)", rule.Name)
 		}
 	}
 
-	for _, pattern := range conf.ToScan.Ignore {
+	for _, pattern := range conf.Ignore {
 		if strings.TrimSpace(pattern) == "" {
 			return nil, fmt.Errorf("invalid ignore pattern: empty pattern")
 		}
 		if !doublestar.ValidatePattern(pattern) {
 			return nil, fmt.Errorf("invalid ignore pattern %q: bad glob pattern", pattern)
 		}
-	}
-
-	for _, rule := range conf.Rules {
-		if rule.Pattern != "" && !doublestar.ValidatePattern(rule.Pattern) {
-			return nil, fmt.Errorf("invalid rule pattern %q: bad glob pattern", rule.Pattern)
-		}
-	}
-
-	if len(conf.Rules) == 0 && len(conf.Extensions) == 0 {
-		return nil, fmt.Errorf("at least one file extension is needed")
-	}
-
-	if len(conf.Rules) == 0 && len(conf.Command) == 0 {
-		return nil, fmt.Errorf("command is needed for reactions")
 	}
 
 	return &conf, nil
