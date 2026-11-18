@@ -3,10 +3,11 @@ package runner
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"os/exec"
 	"sync"
+	"time"
 )
 
 var (
@@ -15,8 +16,17 @@ var (
 	donePrev   chan struct{}
 )
 
-// Run terminates any currently running process and starts a new execution of the provided command.
-func Run(ctx context.Context, c []string) error {
+// Run terminates any currently running process and starts a new execution of the
+// provided command without a timeout. Failures are reported through logger.
+func Run(ctx context.Context, c []string, logger *slog.Logger) error {
+	return RunWithTimeout(ctx, 0, c, logger)
+}
+
+// RunWithTimeout terminates any currently running process and starts a new execution
+// of the provided command. A positive timeout kills the command when it expires;
+// the timeout context is released only after the process exits. Failures are
+// reported through logger.
+func RunWithTimeout(ctx context.Context, timeout time.Duration, c []string, logger *slog.Logger) error {
 	if len(c) == 0 {
 		return fmt.Errorf("no command provided")
 	}
@@ -33,6 +43,12 @@ func Run(ctx context.Context, c []string) error {
 	}
 
 	cmdCtx, cmdCancel := context.WithCancel(ctx)
+
+	var timeoutCancel context.CancelFunc
+	if timeout > 0 {
+		cmdCtx, timeoutCancel = context.WithTimeout(cmdCtx, timeout)
+	}
+
 	cmdDone := make(chan struct{})
 
 	cmd := exec.CommandContext(cmdCtx, c[0], c[1:]...)
@@ -42,6 +58,9 @@ func Run(ctx context.Context, c []string) error {
 
 	if err := cmd.Start(); err != nil {
 		cmdCancel()
+		if timeoutCancel != nil {
+			timeoutCancel()
+		}
 		close(cmdDone)
 		cancelPrev = nil
 		donePrev = nil
@@ -53,9 +72,15 @@ func Run(ctx context.Context, c []string) error {
 
 	go func() {
 		defer close(cmdDone)
-		err := cmd.Wait()
-		if err != nil {
-			log.Printf("Process finished: %v\n", err)
+		defer cmdCancel()
+		if timeoutCancel != nil {
+			defer timeoutCancel()
+		}
+		if err := cmd.Wait(); err != nil {
+			logger.Error("process exited with error",
+				"event", "process_failed",
+				"error", err,
+			)
 		}
 	}()
 

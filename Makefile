@@ -1,4 +1,5 @@
-BINARY_NAME=./bin/oculus
+BINARY_DIR=./bin/
+BINARY_NAME=$(BINARY_DIR)oculus
 
 GOCC=go
 GOBUILD=$(GOCC) build --compiler=gc
@@ -11,15 +12,16 @@ GOGET=$(GOCC) get
 build:
 	@$(GOBUILD) -o $(BINARY_NAME) ./core/oculus/
 
+# Build in silence
 run: build
-	@./bin/oculus run
+	@$(BINARY_NAME) run
 
 test:
 	$(GOTEST) -v ./...
 
 clean:
 	$(GOCLEAN)
-	rm -f $(BINARY_NAME)
+	rm -f $(BINARY_DIR)*
 
 deps:
 	$(GOGET) -v ./...

@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"log/slog"
 	"os"
 	"sync"
 
 	"github.com/ericx-x/oculus/internal/config"
 	"github.com/ericx-x/oculus/internal/daemon"
+	"github.com/ericx-x/oculus/internal/logging"
 	"github.com/ericx-x/oculus/internal/watcher"
 )
 
@@ -26,8 +28,8 @@ commands:
 )
 
 // runWatcher starts the filesystem watcher loop until the context is cancelled.
-func runWatcher(ctx context.Context, conf *config.Config) error {
-	w, err := watcher.NewWatcher()
+func runWatcher(ctx context.Context, conf *config.Config, logger *slog.Logger) error {
+	w, err := watcher.NewWatcher(logger)
 	if err != nil {
 		return fmt.Errorf("failed to create watcher: %w", err)
 	}
@@ -37,7 +39,11 @@ func runWatcher(ctx context.Context, conf *config.Config) error {
 	for i, r := range conf.Rules {
 		names[i] = r.Name
 	}
-	log.Printf("Listening with %d rule(s): %v\n", len(conf.Rules), names)
+	logger.Info("monitor started",
+		"event", "monitor_started",
+		"rules", len(conf.Rules),
+		"rule_names", names,
+	)
 
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -47,7 +53,7 @@ func runWatcher(ctx context.Context, conf *config.Config) error {
 
 	<-ctx.Done()
 	wg.Wait()
-	log.Println("Oculus monitor stopped.")
+	logger.Info("monitor stopped", "event", "monitor_stopped")
 	return nil
 }
 
@@ -127,6 +133,14 @@ func main() {
 			log.Fatalf("Configuration error: %v\n", err)
 		}
 
+		logger, closer, err := logging.New(conf.Logging, conf.Daemon.WorkDir)
+		if err != nil {
+			log.Fatalf("Logging configuration error: %v\n", err)
+		}
+		if closer != nil {
+			defer closer.Close()
+		}
+
 		d := daemon.NewDaemon(conf.Daemon)
 
 		// If daemon is enabled in config and this process is not the daemon child, launch in background
@@ -141,13 +155,13 @@ func main() {
 
 		// Run foreground (or daemon child)
 		if err := d.RunForeground(context.Background(), func(ctx context.Context) error {
-			return runWatcher(ctx, conf)
+			return runWatcher(ctx, conf, logger)
 		}); err != nil {
 			log.Fatalf("Execution error: %v\n", err)
 		}
 
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown command: %s\n\n%s", args[1], usage)
+		fmt.Fprintf(os.Stderr, "Unknowns command: %s\n\n%s", args[1], usage)
 		os.Exit(1)
 	}
 }

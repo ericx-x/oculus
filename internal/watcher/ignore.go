@@ -9,7 +9,7 @@ import (
 )
 
 // IsIgnored checks whether targetPath matches any of the ignore glob patterns.
-// It handles directory pruning patterns (e.g., "**/.git/**", "**/node_modules/**"),
+// It handles directory pruning patterns (e.g"., "**/.git/**", "**/node_modules/**"),
 // file patterns (e.g., "**/*.tmp", "*.log"), ancestor directories, and relative/absolute paths.
 func IsIgnored(targetPath string, isDir bool, ignorePatterns []string) bool {
 	if len(ignorePatterns) == 0 || targetPath == "" {
@@ -125,10 +125,10 @@ func matchCandidate(pattern, p string, isDir bool) bool {
 		if matched, err := doublestar.Match(pattern, baseName); err == nil && matched {
 			return true
 		}
-		if matched, err := doublestar.Match("**/" + pattern, p); err == nil && matched {
+		if matched, err := doublestar.Match("**/"+pattern, p); err == nil && matched {
 			return true
 		}
-		if matched, err := doublestar.Match("**/" + pattern + "/**", p); err == nil && matched {
+		if matched, err := doublestar.Match("**/"+pattern+"/**", p); err == nil && matched {
 			return true
 		}
 	}
@@ -142,8 +142,10 @@ func getAncestors(p string) []string {
 	if len(parts) <= 1 {
 		return nil
 	}
+
 	var ancestors []string
 	var current string
+
 	for i := 0; i < len(parts)-1; i++ {
 		if current == "" {
 			current = parts[i]
@@ -154,5 +156,6 @@ func getAncestors(p string) []string {
 			ancestors = append(ancestors, current)
 		}
 	}
+
 	return ancestors
 }

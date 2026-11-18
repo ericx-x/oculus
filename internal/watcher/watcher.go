@@ -4,25 +4,26 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"log"
-	"os"
+	"log/slog"
 	"path/filepath"
-	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/ericx-x/oculus/internal/config"
 	"github.com/ericx-x/oculus/internal/runner"
 	"github.com/fsnotify/fsnotify"
 )
 
-// Watcher manages filesystem notifications for configured directories and files.
+// Watcher manages filesystem notifications driven entirely by the rules configuration.
 type Watcher struct {
 	watcher *fsnotify.Watcher
+	logger  *slog.Logger
 }
 
-// NewWatcher creates and initializes a new Watcher instance.
-func NewWatcher() (*Watcher, error) {
+// NewWatcher creates and initializes a new Watcher instance that reports through logger.
+func NewWatcher(logger *slog.Logger) (*Watcher, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
@@ -30,6 +31,7 @@ func NewWatcher() (*Watcher, error) {
 
 	return &Watcher{
 		watcher: w,
+		logger:  logger,
 	}, nil
 }
 
@@ -38,74 +40,161 @@ func (fw *Watcher) Close() error {
 	return fw.watcher.Close()
 }
 
-// isExplicitFile checks whether the given path matches any file in the explicitly watched files list.
-func isExplicitFile(name string, files []string) bool {
-	cleanName := filepath.Clean(name)
-	for _, f := range files {
-		if filepath.Clean(f) == cleanName {
-			return true
+// eventTypeMatches reports whether the fsnotify event matches any of the rule's declared event types.
+// An empty events list is treated as matching all event types.
+func eventTypeMatches(event fsnotify.Event, ruleEvents []string) bool {
+	if len(ruleEvents) == 0 {
+		return true
+	}
+
+	for _, e := range ruleEvents {
+		switch strings.ToLower(e) {
+		case "modify", "write":
+			if event.Has(fsnotify.Write) || event.Has(fsnotify.Chmod) {
+				return true
+			}
+		case "create":
+			if event.Has(fsnotify.Create) {
+				return true
+			}
+		case "delete", "remove":
+			if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
+				return true
+			}
+		case "rename":
+			if event.Has(fsnotify.Rename) {
+				return true
+			}
 		}
 	}
+
 	return false
 }
 
-// Start begins watching the configured directories and files for changes.
-func (fw *Watcher) Start(conf *config.Config, ctx context.Context, wg *sync.WaitGroup) error {
-	// Combine Ignore globs and legacy IgnoreDir
-	allIgnores := append([]string{}, conf.ToScan.Ignore...)
-	for _, ign := range conf.IgnoreDir {
-		if ign != "" && !slices.Contains(allIgnores, ign) {
-			allIgnores = append(allIgnores, ign)
+// globPrefix returns the non-glob leading segment of a glob pattern, used as the watch root.
+// For example, "./internal/**/*.go" yields "./internal"; "/srv/app/**/*.go" yields "/srv/app".
+func globPrefix(pattern string) string {
+	slashed := filepath.ToSlash(pattern)
+	isAbs := strings.HasPrefix(slashed, "/")
+
+	parts := strings.Split(strings.TrimPrefix(slashed, "/"), "/")
+	var prefix []string
+	for _, p := range parts {
+		if strings.ContainsAny(p, "*?[{") {
+			break
 		}
+		prefix = append(prefix, p)
 	}
 
-	// Debounce timer for grouping rapid filesystem events
-	d := 1 * time.Second
-	timer := time.NewTimer(d)
-	timer.Stop()
+	if len(prefix) == 0 {
+		if isAbs {
+			return "/"
+		}
+		return "."
+	}
 
-	// Walk function to add directories and skip ignored ones
+	result := strings.Join(prefix, "/")
+	if isAbs {
+		result = "/" + result
+		return filepath.FromSlash(result)
+	}
+
+	// filepath.Join cleans redundant ./ prefixes and normalises separators.
+	result = filepath.Join(prefix...)
+	if result == "" || result == "." {
+		return "."
+	}
+	return result
+}
+
+// deriveWatchRoots extracts unique, non-glob prefix paths from all rule patterns.
+// These are the directories that fsnotify must recursively register.
+func deriveWatchRoots(rules []config.RuleConfig) []string {
+	seen := map[string]bool{}
+	var roots []string
+	for _, rule := range rules {
+		root := globPrefix(rule.Pattern)
+		if !seen[root] {
+			seen[root] = true
+			roots = append(roots, root)
+		}
+	}
+	return roots
+}
+
+// Start begins watching based on each rule's pattern. Watch roots are derived automatically
+// from rule patterns, eliminating the need for a separate to-scan configuration.
+func (fw *Watcher) Start(conf *config.Config, ctx context.Context, wg *sync.WaitGroup) error {
+	// Walk function: registers directories, skipping ignored ones.
 	watch := func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-
-		// Skip ignored directories
 		if e.IsDir() {
-			if IsIgnored(p, true, allIgnores) {
+			if IsIgnored(p, true, conf.Ignore) {
 				return filepath.SkipDir
 			}
 			return fw.watcher.Add(p)
 		}
-
 		return nil
 	}
 
-	// Add all configured directories recursively
-	for _, dir := range conf.ToScan.Directories {
-		if IsIgnored(dir, true, allIgnores) {
+	roots := deriveWatchRoots(conf.Rules)
+	for _, root := range roots {
+		if IsIgnored(root, true, conf.Ignore) {
 			continue
 		}
-		if err := filepath.WalkDir(dir, watch); err != nil {
-			return fmt.Errorf("failed to walk directory %s: %w", dir, err)
+		if err := filepath.WalkDir(root, watch); err != nil {
+			return fmt.Errorf("failed to walk directory %s: %w", root, err)
 		}
 	}
 
-	// Add all explicitly configured individual files
-	for _, file := range conf.ToScan.Files {
-		if IsIgnored(file, false, allIgnores) {
-			continue
+	// Build one debounce timer per rule. A minimum floor of 1ms prevents
+	// a zero-duration timer from firing before the Reset call returns.
+	timers := make([]*time.Timer, len(conf.Rules))
+	for i, rule := range conf.Rules {
+		d := time.Duration(rule.DebounceMS) * time.Millisecond
+		if d <= 0 {
+			d = 1 * time.Millisecond
 		}
-		if err := fw.watcher.Add(file); err != nil {
-			return fmt.Errorf("failed to watch file %s: %w", file, err)
-		}
+		t := time.NewTimer(d)
+		t.Stop()
+		timers[i] = t
+	}
+
+	// One goroutine per rule drains its dedicated timer and dispatches the command.
+	for i, rule := range conf.Rules {
+		go func(rule config.RuleConfig, t *time.Timer) {
+			for {
+				select {
+				case <-t.C:
+					if rule.Unexpected {
+						fw.logger.Warn("unexpected change detected",
+							"event", "unexpected_change",
+							"rule", rule.Name,
+						)
+						continue
+					}
+					cmdArgs := strings.Fields(rule.Command)
+					timeout := time.Duration(rule.TimeoutSeconds) * time.Second
+					if err := runner.RunWithTimeout(ctx, timeout, cmdArgs, fw.logger); err != nil {
+						fw.logger.Error("rule command failed",
+							"event", "command_failed",
+							"rule", rule.Name,
+							"error", err,
+						)
+					}
+				case <-ctx.Done():
+					return
+				}
+			}
+		}(rule, timers[i])
 	}
 
 	go func(ctx context.Context) {
 		defer wg.Done()
 		defer fw.watcher.Close()
 
-		// Listen for filesystem events
 		for {
 			select {
 			case event, ok := <-fw.watcher.Events:
@@ -113,48 +202,49 @@ func (fw *Watcher) Start(conf *config.Config, ctx context.Context, wg *sync.Wait
 					return
 				}
 
-				// Check if event path matches any ignore patterns
-				if IsIgnored(event.Name, false, allIgnores) {
+				if IsIgnored(event.Name, false, conf.Ignore) {
 					continue
 				}
 
-				if event.Has(fsnotify.Create) || event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) || event.Has(fsnotify.Write) || event.Has(fsnotify.Chmod) {
-					ext := filepath.Ext(event.Name)
+				// Dynamically register any newly created subdirectory.
+				if event.Has(fsnotify.Create) {
+					_ = filepath.WalkDir(event.Name, watch)
+				}
 
-					// Handle removed or renamed files where Lstat would fail
-					if event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename) {
-						if slices.Contains(conf.Extensions, ext) || isExplicitFile(event.Name, conf.ToScan.Files) {
-							timer.Reset(d)
+				// Match the event against every enabled rule and arm the appropriate timer.
+				normalized := filepath.ToSlash(event.Name)
+				for i, rule := range conf.Rules {
+					if !rule.Enabled {
+						continue
+					}
+					if !eventTypeMatches(event, rule.Events) {
+						continue
+					}
+					matched, _ := doublestar.Match(rule.Pattern, normalized)
+					if matched {
+						fw.logger.Info("rule matched",
+							"event", "rule_matched",
+							"rule", rule.Name,
+							"file", normalized,
+						)
+
+						d := time.Duration(rule.DebounceMS) * time.Millisecond
+						if d <= 0 {
+							d = 1 * time.Millisecond
 						}
-						continue
-					}
-
-					// Inspect file/directory info
-					info, err := os.Lstat(event.Name)
-					if err != nil {
-						continue
-					}
-
-					// If a new directory was created, recursively watch it if not ignored
-					if info.IsDir() {
-						if event.Has(fsnotify.Create) && !IsIgnored(event.Name, true, allIgnores) {
-							_ = filepath.WalkDir(event.Name, watch)
-						}
-						continue
-					}
-
-					// Trigger debounce timer if file matches desired extensions or explicit file list
-					if slices.Contains(conf.Extensions, ext) || isExplicitFile(event.Name, conf.ToScan.Files) {
-						timer.Reset(d)
+						timers[i].Reset(d)
 					}
 				}
+
 			case err, ok := <-fw.watcher.Errors:
 				if !ok {
 					return
 				}
-				log.Printf("Watcher error: %v\n", err)
-			case <-timer.C: // Timer expired with no subsequent events, execute reaction command
-				_ = runner.Run(ctx, conf.Command)
+				fw.logger.Error("watcher error",
+					"event", "watcher_error",
+					"error", err,
+				)
+
 			case <-ctx.Done():
 				return
 			}

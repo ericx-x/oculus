@@ -8,13 +8,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ScanConfig defines the target directories and files to scan, as well as globs to ignore.
-type ScanConfig struct {
-	Directories []string `yaml:"directories,omitempty"`
-	Files       []string `yaml:"files,omitempty"`
-	Ignore      []string `yaml:"ignore,omitempty"`
-}
-
 // DaemonConfig controls background process execution and session decoupling.
 type DaemonConfig struct {
 	Enabled bool   `yaml:"enabled"`

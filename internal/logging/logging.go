@@ -21,7 +21,7 @@ const (
 
 // New creates a structured logger from cfg. When logging is enabled, records are
 // written to a rotating file whose relative path is resolved against workDir;
-// otherwise they are written to stderr using the configured format. The returned
+// otherwise they are written to stdout using the configured format. The returned
 // closer must be closed on shutdown when non-nil.
 func New(cfg config.LoggingConfig, workDir string) (*slog.Logger, io.Closer, error) {
 	level, format, err := parseOptions(cfg)
@@ -30,7 +30,7 @@ func New(cfg config.LoggingConfig, workDir string) (*slog.Logger, io.Closer, err
 	}
 
 	if !cfg.Enabled {
-		return newLogger(cfg.IncludePID, level, format, os.Stderr), nil, nil
+		return newLogger(cfg.IncludePID, level, format, os.Stdout), nil, nil
 	}
 
 	path, err := resolvePath(workDir, cfg.Path)

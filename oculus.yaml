@@ -1,31 +1,30 @@
-# ==============================================================================
-# TARGET LOCATIONS TO SCAN
-# ==============================================================================
-to-scan:
-  directories:
-    - ./internal
-    - ./core/oculus
-  files:
-    - Dockerfile
-  ignore:
-    - "**/.git/**"
-    - "**/node_modules/**"
-    - "**/*.tmp"
-
-# ==============================================================================
-# DAEMON SETTINGS
-# ==============================================================================
+# Dev config example
 daemon:
   enabled: false
   pid_file: "./.oculus.pid"
   work_dir: "."
 
-extensions:
-  - .go
-  - .txt
+rules:
+  - name: "Read txt"
+    enabled: true
+    pattern: "**/*.txt"
+    events: ["modify", "create"]
+    debounce_ms: 300
+    command: "echo this work properly"
+    timeout_seconds: 30
 
-command:
-  - echo
-  - "Work"
+ignore:
+  - "**/.git/**"
+  - "**/node_modules/**"
+  - "**/*.tmp"
 
-
+logging:
+  enabled: false
+  path: "./logs/oculus.log"
+  level: "debug"
+  format: "json"
+  include_pid: false
+  rotation:
+    max_size_mb: 10
+    max_backups: 5
+    compress: true
